@@ -1233,12 +1233,12 @@ function viewCaiDat(){
   const c = S.cfg, ed = S.canEdit;
   let h = '<div class="stack">' + sampleBanner();
   if (S.user) {
-    h += `<section class="card sec"><div class="sec-h"><h3>Tài khoản của bạn</h3><span class="chip${ed ? ' acc' : ''}">${ed ? 'Chủ quán' : 'Nhân viên'}</span></div><div class="li" style="padding:0"><div class="main"><div class="t">${esc(S.user.name || S.user.email)}</div><div class="s">${esc(S.user.email)}</div></div></div><div class="row"><button class="btn sm" data-a="changePw">Đổi mật khẩu</button><button class="btn sm" data-a="signOut">Đăng xuất</button></div></section>`;
+    h += `<section class="card sec"><div class="sec-h"><h3>Tài khoản của bạn</h3><span class="chip${ed ? ' acc' : ''}">${ed ? 'Chủ quán' : 'Nhân viên'}</span></div><div class="li" style="padding:0"><div class="main"><div class="t">${esc(S.user.name || loginLabel(S.user.email))}</div><div class="s">${esc(loginLabel(S.user.email))}</div></div></div><div class="row"><button class="btn sm" data-a="changePw">Đổi mật khẩu</button><button class="btn sm" data-a="signOut">Đăng xuất</button></div></section>`;
     if (ed) {
       const staff = (S.members || []).filter(m => m && m.role === 'staff');
       h += `<section class="card sec"><div class="sec-h"><h3>Nhân viên</h3><button class="btn sm" data-a="addStaff">+ Thêm nhân viên</button></div>` +
         (S.members == null ? '<div class="hint">Đang tải danh sách…</div>'
-          : staff.length ? '<div class="list">' + staff.map(m => `<div class="li staff-row"><div class="main"><div class="t">${esc(m.name || m.email)}</div><div class="s">${esc(m.email)}</div></div><div class="row" style="gap:6px"><button class="btn sm" data-a="resetStaff" data-v="${esc(m.user_id)}">Đặt lại mật khẩu</button>${armed === 'staff:' + m.user_id ? `<button class="btn sm danger" data-a="removeStaff" data-v="${esc(m.user_id)}">Bấm lần nữa để xóa</button>` : `<button class="btn sm ghost" data-a="removeStaff" data-v="${esc(m.user_id)}">Xóa</button>`}</div></div>`).join('') + '</div>'
+          : staff.length ? '<div class="list">' + staff.map(m => `<div class="li staff-row"><div class="main"><div class="t">${esc(m.name || loginLabel(m.email))}</div><div class="s">${esc(loginLabel(m.email))}</div></div><div class="row" style="gap:6px"><button class="btn sm" data-a="resetStaff" data-v="${esc(m.user_id)}">Đặt lại mật khẩu</button>${armed === 'staff:' + m.user_id ? `<button class="btn sm danger" data-a="removeStaff" data-v="${esc(m.user_id)}">Bấm lần nữa để xóa</button>` : `<button class="btn sm ghost" data-a="removeStaff" data-v="${esc(m.user_id)}">Xóa</button>`}</div></div>`).join('') + '</div>'
           : '<div class="empty">Chưa có nhân viên. Thêm tài khoản để nhân viên tự đăng nhập bán hàng trên điện thoại của họ.</div>') +
         '<p class="hint" style="margin:0">Nhân viên bán hàng, nhập kho, ghi thu chi, tài sản được; không sửa được thực đơn, giá, công thức và tài khoản nhận tiền.</p></section>';
     }
@@ -1890,8 +1890,19 @@ setInterval(() => { if (today() !== lastDay) { lastDay = today(); bump(); } }, 6
 const SB_URL = 'https://hhpstedxtjerbtongaja.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhocHN0ZWR4dGplcmJ0b25nYWphIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0NTU3MTQsImV4cCI6MjExMjAzMTcxNH0.GZxlVutE5qMA088C33UNPDBHAWDe4A_eGgb7cqdUr8s';
 let SB = null;
+/* Nhân viên đăng nhập bằng số điện thoại. Máy chủ đăng nhập cần dạng email nên số được ghép với một đuôi nội bộ;
+   địa chỉ này không nhận thư và không hiện ra cho người dùng. Đừng đổi đuôi: đổi là nhân viên không đăng nhập được. */
+const PHONE_DOMAIN = 'sdt.9amcafe.github.io';
+function normPhone(s){
+  let p = String(s || '').replace(/[\s.\-()]/g, '');
+  if (/^\+84/.test(p) || /^84\d{9}$/.test(p)) { p = p.replace(/^\+?84/, ''); if (p[0] !== '0') p = '0' + p; }
+  return /^0\d{9}$/.test(p) ? p : '';
+}
+const phoneOf = login => { const s = String(login || ''); return s.endsWith('@' + PHONE_DOMAIN) ? s.slice(0, -(PHONE_DOMAIN.length + 1)) : ''; };
+const fmtPhone = p => p.replace(/^(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3');
+const loginLabel = login => phoneOf(login) ? fmtPhone(phoneOf(login)) : String(login || '');
 const MEMBER_ERR = {
-  email_exists: 'Email này đã có tài khoản.', invalid_input: 'Email chưa đúng hoặc mật khẩu dưới 8 ký tự.',
+  email_exists: 'Email này đã có tài khoản.', phone_exists: 'Số điện thoại này đã có tài khoản.', invalid_input: 'Thông tin chưa đúng hoặc mật khẩu dưới 8 ký tự.',
   owner_exists: 'Quán đã có chủ. Hãy đăng nhập.', forbidden: 'Chỉ chủ quán làm được việc này.',
   unauthorized: 'Phiên đăng nhập đã hết, hãy đăng nhập lại.', not_staff: 'Không tìm thấy nhân viên này.', network: 'Không kết nối được, kiểm tra mạng.'
 };
@@ -2010,11 +2021,11 @@ function viewAuth(){
     (setup ? '<p class="hint" style="margin:0">Sổ chưa có chủ. Tài khoản tạo ở đây là chủ quán: có toàn quyền và thêm được tài khoản cho nhân viên.</p>' : '') +
     `<form id="auth-form" novalidate>` +
     (setup ? F('Tên của bạn', '<input id="au-name" maxlength="40" autocomplete="name">', '', 'au-name') : '') +
-    F('Email', '<input id="au-email" type="email" inputmode="email" autocomplete="username">', '', 'au-email') +
+    F(setup ? 'Email' : 'Số điện thoại hoặc email', `<input id="au-email" type="${setup ? 'email' : 'text'}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username">`, '', 'au-email') +
     F('Mật khẩu', `<input id="au-pw" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}">`, setup ? 'Ít nhất 8 ký tự.' : '', 'au-pw') +
     (setup ? F('Nhập lại mật khẩu', '<input id="au-pw2" type="password" autocomplete="new-password">', '', 'au-pw2') : '') +
     `<div class="sh-err" id="au-err"${S.authMsg ? '' : ' hidden'}>${esc(S.authMsg || '')}</div><button type="submit" class="btn pri" id="au-btn">${setup ? 'Tạo tài khoản và vào sổ' : 'Đăng nhập'}</button></form>` +
-    (setup ? '' : '<p class="hint" style="margin:0">Nhân viên đăng nhập bằng email và mật khẩu chủ quán cấp. Quên mật khẩu thì nhờ chủ quán đặt lại.</p>') + '</div></div>';
+    (setup ? '' : '<p class="hint" style="margin:0">Nhân viên đăng nhập bằng số điện thoại và mật khẩu chủ quán cấp. Quên mật khẩu thì nhờ chủ quán đặt lại.</p>') + '</div></div>';
 }
 async function showAuth(msg){
   S.mode = 'auth'; S.authShown = false; S.authMsg = msg || '';
@@ -2025,9 +2036,10 @@ async function showAuth(msg){
 async function doAuth(){
   const errBox = $('#au-err'), btn = $('#au-btn');
   const err = m => { errBox.textContent = m; errBox.hidden = !m; return false; };
-  const email = val('au-email').trim().toLowerCase(), pw = val('au-pw'), setup = S.authSetup;
+  const typed = val('au-email').trim().toLowerCase(), pw = val('au-pw'), setup = S.authSetup;
+  const phone = setup ? '' : normPhone(typed), email = phone ? phone + '@' + PHONE_DOMAIN : typed;
   err('');
-  if (!EMAIL_RE.test(email)) return err('Email chưa đúng.');
+  if (!EMAIL_RE.test(email)) return err(setup ? 'Email chưa đúng.' : 'Nhập số điện thoại đủ 10 số, hoặc email.');
   if (setup) { if (pw.length < 8) return err('Mật khẩu cần ít nhất 8 ký tự.'); if (pw !== val('au-pw2')) return err('Hai lần nhập mật khẩu chưa giống nhau.'); }
   else if (!pw) return err('Nhập mật khẩu.');
   btn.disabled = true; btn.textContent = 'Đang xử lý…';
@@ -2037,7 +2049,7 @@ async function doAuth(){
       if (r.error) { if (r.error === 'owner_exists') { await showAuth('Quán đã có chủ. Hãy đăng nhập.'); return; } return err(MEMBER_ERR[r.error] || 'Chưa tạo được tài khoản.'); }
     }
     const {data, error} = await SB.auth.signInWithPassword({email, password: pw});
-    if (error) return err(/invalid login/i.test(error.message) ? 'Email hoặc mật khẩu chưa đúng.' : /fetch|network/i.test(error.message) ? 'Không kết nối được, kiểm tra mạng.' : 'Chưa đăng nhập được: ' + error.message);
+    if (error) return err(/invalid login/i.test(error.message) ? 'Số điện thoại, email hoặc mật khẩu chưa đúng.' : /fetch|network/i.test(error.message) ? 'Không kết nối được, kiểm tra mạng.' : 'Chưa đăng nhập được: ' + error.message);
     await afterLogin(data.session);
   } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = setup ? 'Tạo tài khoản và vào sổ' : 'Đăng nhập'; } }
 }
@@ -2082,28 +2094,30 @@ function sheetChangePw(){
 function sheetAddStaff(){
   openSheet({title: 'Thêm nhân viên', focus: 'sf-name', body:
     F('Tên nhân viên', '<input id="sf-name" maxlength="40" autocomplete="off">', '', 'sf-name') +
-    F('Email đăng nhập', '<input id="sf-email" type="email" inputmode="email" autocomplete="off">', '', 'sf-email') +
+    F('Số điện thoại đăng nhập', '<input id="sf-phone" type="tel" inputmode="tel" autocomplete="off" placeholder="VD: 0901 234 567">', '', 'sf-phone') +
     F('Mật khẩu ban đầu', '<input id="sf-pw" type="text" autocomplete="off" spellcheck="false">', 'Ít nhất 8 ký tự. Đưa mật khẩu này cho nhân viên, họ tự đổi sau khi đăng nhập.', 'sf-pw'),
     foot: '<button type="submit" class="btn pri wide" id="sf-btn">Tạo tài khoản</button>',
     async onSubmit(){
-      const email = val('sf-email').trim().toLowerCase(), pw = val('sf-pw');
-      if (!EMAIL_RE.test(email)) return sheetErr('Email chưa đúng.');
+      const phone = normPhone(val('sf-phone')), pw = val('sf-pw');
+      if (!phone) return sheetErr('Số điện thoại cần đủ 10 số, bắt đầu bằng 0.');
       if (pw.length < 8) return sheetErr('Mật khẩu cần ít nhất 8 ký tự.');
+      if (pw === phone) return sheetErr('Đừng lấy số điện thoại làm mật khẩu.');
       const b = $('#sf-btn'); b.disabled = true; b.textContent = 'Đang tạo…';
-      const r = await callMembers({action: 'add_staff', email, password: pw, name: val('sf-name').trim()});
+      const r = await callMembers({action: 'add_staff', phone, password: pw, name: val('sf-name').trim()});
       if (b.isConnected) { b.disabled = false; b.textContent = 'Tạo tài khoản'; }
       if (r.error) return sheetErr(MEMBER_ERR[r.error] || 'Chưa tạo được tài khoản.');
-      closeSheet(); toast('Đã tạo tài khoản cho ' + email + '.'); loadMembers();
+      closeSheet(); toast('Đã tạo tài khoản cho số ' + fmtPhone(phone) + '.'); loadMembers();
     }
   });
 }
 function sheetResetStaff(id){
   const m = (S.members || []).find(x => x.user_id === id); if (!m) return;
   openSheet({title: 'Đặt lại mật khẩu', focus: 'rs-pw', body:
-    `<p style="margin:0">Cho <b>${esc(m.name || m.email)}</b> (${esc(m.email)})</p>` + F('Mật khẩu mới', '<input id="rs-pw" type="text" autocomplete="off" spellcheck="false">', 'Ít nhất 8 ký tự. Đưa mật khẩu này cho nhân viên.', 'rs-pw'),
+    `<p style="margin:0">Cho <b>${esc(m.name || loginLabel(m.email))}</b> (${esc(loginLabel(m.email))})</p>` + F('Mật khẩu mới', '<input id="rs-pw" type="text" autocomplete="off" spellcheck="false">', 'Ít nhất 8 ký tự. Đưa mật khẩu này cho nhân viên.', 'rs-pw'),
     foot: '<button type="submit" class="btn pri wide">Đặt lại</button>',
     async onSubmit(){
       const pw = val('rs-pw'); if (pw.length < 8) return sheetErr('Mật khẩu cần ít nhất 8 ký tự.');
+      if (pw === phoneOf(m.email)) return sheetErr('Đừng lấy số điện thoại làm mật khẩu.');
       const r = await callMembers({action: 'reset_password', user_id: id, password: pw});
       if (r.error) return sheetErr(MEMBER_ERR[r.error] || 'Chưa đặt lại được.');
       closeSheet(); toast('Đã đặt lại mật khẩu.');
