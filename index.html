@@ -520,6 +520,7 @@ const BANKS = [
 const bankName = bin => { const b = BANKS.find(x => x[0] === bin); return b ? b[1] : (bin ? 'Ngân hàng mã ' + bin : ''); };
 /* ngày ghi sổ thu chi: lùi hay tới trước đều được, chỉ chặn nhập nhầm năm */
 const MIN_BOOK = '2020-01-01', MAX_BOOK = '2100-12-31';
+const bookNote = d => d !== today() ? ' vào sổ ngày ' + fmtD(d) + '/' + d.slice(0, 4) : '';
 const COLS = ['purchases', 'money', 'adjust', 'counts', 'closes', 'debtpay', 'assets', 'timesheet'];
 const TABS = [['ban', 'Bán'], ['kho', 'Kho'], ['taisan', 'Tài sản'], ['thuchi', 'Thu chi'], ['baocao', 'Báo cáo'], ['caidat', 'Cài đặt']];
 /* nhóm tài sản: [mã, tên, số tháng dùng mặc định] */
@@ -825,17 +826,17 @@ function assetStat(id, a){
   return M('as:' + id, () => {
     const t = today(), lots = assetLots(a), outs = assetOuts(a);
     const total = sum(lots.map(l => l.qty)), out = sum(outs.map(o => o.qty)), cost = sum(lots.map(l => l.qty * l.price));
-    let book = 0, daily = 0, active = 0;
+    let book = 0, daily = 0, active = 0, pending = 0;
     for (const g of assetGroups(a)) {
       if (g.end) continue;
       const L = g.lot.months * 30;
-      if (g.lot.date > t) { book += g.n * g.lot.price; continue; }
+      if (g.lot.date > t) { book += g.n * g.lot.price; pending += g.n; continue; }
       const rem = Math.max(0, 1 - (daysBetween(g.lot.date, t) + 1) / L);
       book += g.n * g.lot.price * rem;
       if (rem > 0) { daily += g.n * g.lot.price / L; active += g.n; }
     }
     const working = Math.max(0, total - out);
-    return {total, out, working, cost, book, monthly: daily * 30, fullyDep: working > 0 && active === 0, lots, outs};
+    return {total, out, working, cost, book, monthly: daily * 30, pending, fullyDep: working > 0 && active === 0 && pending === 0, lots, outs};
   });
 }
 const assetList = () => Object.entries(S.col.assets).filter(([, a]) => a && Array.isArray(a.lots)).map(([id, a]) => ({id, a, s: assetStat(id, a)}));
@@ -1231,7 +1232,7 @@ function viewTaiSan(){
     h += `<section class="card sec"><div class="sec-h"><h3>${esc(label)}</h3><span class="sub">còn ${vnd(sum(items.map(x => x.s.book)))}</span></div><div class="list">` + items.map(({id, a, s}) => {
       const unit = a.unit || 'cái', last = s.lots[s.lots.length - 1];
       const sub = last ? (s.lots.length > 1 ? s.lots.length + ' đợt mua, gần nhất ' : (last.method === 'old' ? 'Có từ ' : 'Mua ')) + fmtD(last.date) + '/' + parseDs(last.date).getFullYear() + ' · ' + vnd(last.price) + '/' + unit + ' · dùng ' + last.months + ' tháng' : '';
-      const chips = (s.out ? `<span class="chip ${s.working ? 'warn' : 'bad'}">Hỏng, mất ${fmtNum(s.out, 0)}</span>` : '') + (s.fullyDep ? '<span class="chip">Đã khấu hao hết</span>' : '') + (a.sample ? '<span class="chip">Mẫu</span>' : '');
+      const chips = (s.out ? `<span class="chip ${s.working ? 'warn' : 'bad'}">Hỏng, mất ${fmtNum(s.out, 0)}</span>` : '') + (s.fullyDep ? '<span class="chip">Đã khấu hao hết</span>' : '') + (s.pending ? `<span class="chip">${fmtNum(s.pending, 0)} chưa đến ngày ghi sổ</span>` : '') + (a.sample ? '<span class="chip">Mẫu</span>' : '');
       return `<button class="li li-btn" data-a="assetOpen" data-v="${esc(id)}"><div class="main"><div class="t">${esc(a.name || 'Tài sản')} <span class="muted">· đang dùng ${fmtNum(s.working, 0)}/${fmtNum(s.total, 0)} ${esc(unit)}</span></div><div class="s">${esc(sub)}</div>${chips ? `<div class="row" style="gap:6px;margin-top:5px">${chips}</div>` : ''}</div><div class="v">${vnd(s.book)}</div></button>`;
     }).join('') + '</div></section>';
   }
@@ -1934,14 +1935,15 @@ function assetPick(id){ const a = S.col.assets[id]; return a && Array.isArray(a.
 function saveAsset(id, mut){ const a = JSON.parse(JSON.stringify(S.col.assets[id])); mut(a); a.updatedAt = Date.now(); put('assets/' + id, a); }
 function lotFields(p, d){
   return `<div class="row2">${F('Số lượng', `<input id="${p}-qty" inputmode="numeric" placeholder="VD: 20">`, '', p + '-qty')}${F('Giá mỗi cái', moneyIn(p + '-price', 'VD: 45000', d.price), '', p + '-price')}</div>` +
-    `<div class="row2">${F('Ngày mua', `<input type="date" id="${p}-date" value="${today()}" max="${today()}">`, d.old ? 'Đồ có từ trước thì chọn ngày mua gần đúng.' : '', p + '-date')}${F('Dùng được khoảng (tháng)', `<input id="${p}-months" inputmode="numeric" value="${esc(d.months)}">`, '', p + '-months')}</div>` +
+    `<div class="row2">${F('Ngày ghi sổ', `<input type="date" id="${p}-date" value="${today()}" min="${MIN_BOOK}" max="${MAX_BOOK}">`, '', p + '-date')}${F('Dùng được khoảng (tháng)', `<input id="${p}-months" inputmode="numeric" value="${esc(d.months)}">`, '', p + '-months')}</div>` +
+    `<div class="hint">Ngày ghi sổ là ngày tính vào sổ sách và bắt đầu chia dần vào chi phí, không phải ngày mua. Chọn ngày đã qua hoặc ngày sắp tới đều được.${d.old ? ' Đồ có từ trước thì chọn ngày gần đúng.' : ''}</div>` +
     F('Trả tiền', seg(p + '-pay', [['cash', 'Tiền mặt'], ['bank', 'Chuyển khoản']].concat(d.old ? [['old', 'Đồ có sẵn từ trước']] : []), 'cash')) + `<div class="calc" id="${p}-calc"></div>`;
 }
 function readLot(p){
   const q = parseInt(val(p + '-qty'), 10), pr = val(p + '-price').trim() === '' ? 0 : parseMoney(val(p + '-price')), mo = parseInt(val(p + '-months'), 10), date = val(p + '-date') || today();
   if (!(q > 0 && q < 100000)) return sheetErr('Nhập số lượng, ví dụ 20.');
   if (!(pr >= 0) || !Number.isFinite(pr)) return sheetErr('Giá chưa đúng. Ví dụ: 45000 hoặc 45k.');
-  if (!isDs(date) || date > today()) return sheetErr('Ngày mua chưa đúng.');
+  if (!isDs(date) || date < MIN_BOOK || date > MAX_BOOK) return sheetErr('Ngày ghi sổ chưa đúng.');
   if (!(mo >= 1 && mo <= 240)) return sheetErr('Số tháng dùng từ 1 đến 240.');
   return {id: 'l' + uid(), date, ts: tsFor(date), qty: q, price: pr, months: mo, method: val(p + '-pay') || 'cash'};
 }
@@ -1971,7 +1973,7 @@ function sheetAssetNew(){
       const lot = readLot('as'); if (!lot) return;
       const unit = val('as-unit').trim().slice(0, 12) || 'cái';
       put('assets/t' + uid(), {name, cat: ACAT[val('as-cat')] ? val('as-cat') : 'khac', unit, note: val('as-note').trim().slice(0, 80), createdAt: Date.now(), lots: [lot], outs: []});
-      closeSheet(); toast('Đã ghi ' + lot.qty + ' ' + unit + ' ' + name + '.');
+      closeSheet(); toast('Đã ghi ' + lot.qty + ' ' + unit + ' ' + name + bookNote(lot.date) + '.');
     }
   });
 }
@@ -1981,7 +1983,7 @@ function sheetAssetMore(id){
   openSheet({title: 'Mua thêm: ' + (a.name || ''), focus: 'am-qty', body: lotFields('am', {price: last.price || '', months: last.months || ACAT_M[a.cat] || 12}),
     foot: `<button type="button" class="btn" data-a="assetOpen" data-v="${esc(id)}">Quay lại</button><button type="submit" class="btn pri wide">Lưu</button>`,
     onInput(){ lotCalc('am'); },
-    onSubmit(){ const lot = readLot('am'); if (!lot) return; saveAsset(id, x => { x.lots = (x.lots || []).concat([lot]); }); toast('Đã thêm ' + lot.qty + ' ' + (a.unit || 'cái') + ' ' + a.name + '.'); sheetAssetDetail(id); }
+    onSubmit(){ const lot = readLot('am'); if (!lot) return; saveAsset(id, x => { x.lots = (x.lots || []).concat([lot]); }); toast('Đã thêm ' + lot.qty + ' ' + (a.unit || 'cái') + ' ' + a.name + bookNote(lot.date) + '.'); sheetAssetDetail(id); }
   });
 }
 function sheetAssetOut(id){
@@ -2018,15 +2020,15 @@ function sheetAssetRepair(id){
   openSheet({title: 'Sửa chữa: ' + (a.name || ''), focus: 'ar-amt', body:
     F('Tiền sửa', moneyIn('ar-amt', 'VD: 50000'), '', 'ar-amt') +
     F('Trả bằng', seg('ar-m', [['cash', 'Tiền mặt'], ['bank', 'Chuyển khoản']], 'cash')) +
-    `<div class="row2">${F('Ngày', `<input type="date" id="ar-date" value="${today()}" max="${today()}">`, '', 'ar-date')}${F('Sửa gì', '<input id="ar-note" maxlength="80" placeholder="VD: thay công tắc">', '', 'ar-note')}</div>` +
-    '<p class="hint" style="margin:0">Tiền sửa được ghi vào Thu chi, nhóm Sửa chữa, và tính vào chi phí ngày sửa.</p>',
+    `<div class="row2">${F('Ngày ghi sổ', `<input type="date" id="ar-date" value="${today()}" min="${MIN_BOOK}" max="${MAX_BOOK}">`, '', 'ar-date')}${F('Sửa gì', '<input id="ar-note" maxlength="80" placeholder="VD: thay công tắc">', '', 'ar-note')}</div>` +
+    '<p class="hint" style="margin:0">Tiền sửa được ghi vào Thu chi, nhóm Sửa chữa, và tính vào chi phí đúng ngày ghi sổ. Chọn ngày đã qua hoặc ngày sắp tới đều được.</p>',
     foot: `<button type="button" class="btn" data-a="assetOpen" data-v="${esc(id)}">Quay lại</button><button type="submit" class="btn pri wide">Lưu</button>`,
     onSubmit(){
       const amt = parseMoney(val('ar-amt')), date = val('ar-date') || today(), note = val('ar-note').trim();
       if (!(amt > 0)) return sheetErr('Nhập tiền sửa, ví dụ 50000 hoặc 50k.');
-      if (!isDs(date) || date > today()) return sheetErr('Ngày chưa đúng.');
+      if (!isDs(date) || date < MIN_BOOK || date > MAX_BOOK) return sheetErr('Ngày ghi sổ chưa đúng.');
       put('money/m' + uid(), {date, ts: tsFor(date), kind: 'expense', cat: 'repair', amount: amt, method: val('ar-m'), note: ('Sửa ' + a.name + (note ? ': ' + note : '')).slice(0, 120), asset: id});
-      toast('Đã ghi tiền sửa ' + vnd(amt) + '.'); sheetAssetDetail(id);
+      toast('Đã ghi tiền sửa ' + vnd(amt) + bookNote(date) + '.'); sheetAssetDetail(id);
     }
   });
 }
