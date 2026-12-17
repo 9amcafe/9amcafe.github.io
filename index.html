@@ -518,6 +518,8 @@ const BANKS = [
   ['963388', 'Timo'], ['971025', 'Ví MoMo'], ['971101', 'Ví ZaloPay'], ['971005', 'Viettel Money'], ['971011', 'VNPT Money']
 ];
 const bankName = bin => { const b = BANKS.find(x => x[0] === bin); return b ? b[1] : (bin ? 'Ngân hàng mã ' + bin : ''); };
+/* ngày ghi sổ thu chi: lùi hay tới trước đều được, chỉ chặn nhập nhầm năm */
+const MIN_BOOK = '2020-01-01', MAX_BOOK = '2100-12-31';
 const COLS = ['purchases', 'money', 'adjust', 'counts', 'closes', 'debtpay', 'assets', 'timesheet'];
 const TABS = [['ban', 'Bán'], ['kho', 'Kho'], ['taisan', 'Tài sản'], ['thuchi', 'Thu chi'], ['baocao', 'Báo cáo'], ['caidat', 'Cài đặt']];
 /* nhóm tài sản: [mã, tên, số tháng dùng mặc định] */
@@ -1288,7 +1290,7 @@ function viewThuChi(){
   h += '</section>';
   const from = addDays(t, -30);
   const items = [];
-  for (const [id, m] of Object.entries(S.col.money)) if (m && m.date >= from) items.push({key: 'money/' + id, date: m.date, ts: num(m.ts), title: m.kind === 'expense' ? (CAT[m.cat] || 'Chi khác') : m.kind === 'income' ? 'Thu khác' : 'Rút tiền riêng', sub: [m.note, m.kind === 'expense' && m.cat === 'invest' ? 'chia đều ' + (num(m.months) || 12) + ' tháng' : '', m.method === 'bank' ? 'chuyển khoản' : 'tiền mặt', m.sample ? 'mẫu' : ''].filter(Boolean).join(' · '), v: (m.kind === 'income' ? '+' : '−') + vnd(m.amount).replace('−', '')});
+  for (const [id, m] of Object.entries(S.col.money)) if (m && m.date >= from) items.push({key: 'money/' + id, date: m.date, ts: num(m.ts), title: m.kind === 'expense' ? (CAT[m.cat] || 'Chi khác') : m.kind === 'income' ? 'Thu khác' : 'Rút tiền riêng', sub: [m.note, m.kind === 'expense' && m.cat === 'invest' ? 'chia đều ' + (num(m.months) || 12) + ' tháng' : '', m.method === 'bank' ? 'chuyển khoản' : 'tiền mặt', m.date > t ? 'chưa đến ngày' : '', m.sample ? 'mẫu' : ''].filter(Boolean).join(' · '), v: (m.kind === 'income' ? '+' : '−') + vnd(m.amount).replace('−', '')});
   for (const [id, d] of Object.entries(S.col.debtpay)) if (d && d.date >= from) items.push({key: 'debtpay/' + id, date: d.date, ts: num(d.ts), title: 'Thu nợ: ' + (d.cust || ''), sub: [d.method === 'bank' ? 'chuyển khoản' : 'tiền mặt', d.sample ? 'mẫu' : ''].filter(Boolean).join(' · '), v: '+' + vnd(d.amount)});
   items.sort((a, b) => b.date < a.date ? -1 : b.date > a.date ? 1 : b.ts - a.ts);
   h += `<section class="card sec"><div class="sec-h"><h3>Thu chi 30 ngày qua</h3><span class="sub">Tiền nhập hàng xem ở mục Kho</span></div>`;
@@ -1600,7 +1602,7 @@ function sheetMoney(kind){
     F('Số tiền', moneyIn('m-amt', 'VD: 350000'), '', 'm-amt') +
     `<div id="m-monw" hidden>${F('Chia đều trong bao nhiêu tháng', '<input id="m-months" inputmode="numeric" value="12">', 'Tiền mua bàn ghế, máy móc sẽ được chia nhỏ vào chi phí từng tháng thay vì tính hết vào hôm mua.', 'm-months')}</div>` +
     F('Trả bằng', seg('m-method', [['cash', 'Tiền mặt'], ['bank', 'Chuyển khoản']], 'cash')) +
-    `<div class="row2">${F('Ngày', `<input type="date" id="m-date" value="${today()}" max="${today()}">`, '', 'm-date')}${F('Ghi chú', '<input id="m-note" placeholder="VD: bình gas 12kg">', '', 'm-note')}</div><div class="hint" id="m-hint"></div>`,
+    `<div class="row2">${F('Ngày ghi sổ', `<input type="date" id="m-date" value="${today()}" min="${MIN_BOOK}" max="${MAX_BOOK}">`, '', 'm-date')}${F('Ghi chú', '<input id="m-note" placeholder="VD: bình gas 12kg">', '', 'm-note')}</div><div class="hint">Ngày ghi sổ là ngày tính vào sổ sách, không phải ngày mua. Chọn ngày đã qua hoặc ngày sắp tới đều được.</div><div class="hint" id="m-hint"></div>`,
     foot: '<button type="submit" class="btn pri wide">Lưu</button>',
     onInput(){
       const k = val('m-kind');
@@ -1611,11 +1613,11 @@ function sheetMoney(kind){
     onSubmit(){
       const k = val('m-kind'), amt = parseMoney(val('m-amt')), date = val('m-date') || today();
       if (!(amt > 0)) return sheetErr('Nhập số tiền, ví dụ 350000 hoặc 350k.');
-      if (!isDs(date) || date > today()) return sheetErr('Ngày chưa đúng.');
+      if (!isDs(date) || date < MIN_BOOK || date > MAX_BOOK) return sheetErr('Ngày chưa đúng.');
       const d = {date, ts: tsFor(date), kind: k, amount: amt, method: val('m-method'), note: val('m-note').trim().slice(0, 120)};
       if (k === 'expense') { d.cat = val('m-cat'); if (d.cat === 'invest') d.months = Math.max(1, Math.min(120, parseInt(val('m-months'), 10) || 12)); }
       put('money/m' + uid(), d);
-      closeSheet(); toast('Đã ghi ' + (k === 'income' ? 'khoản thu ' : k === 'draw' ? 'rút tiền ' : 'khoản chi ') + vnd(amt) + '.');
+      closeSheet(); toast('Đã ghi ' + (k === 'income' ? 'khoản thu ' : k === 'draw' ? 'rút tiền ' : 'khoản chi ') + vnd(amt) + (date !== today() ? ' vào sổ ngày ' + fmtD(date) + '/' + date.slice(0, 4) : '') + '.');
     }
   });
 }
