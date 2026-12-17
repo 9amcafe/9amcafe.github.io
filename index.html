@@ -125,6 +125,9 @@ main.has-cart{padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px)
 .btn.ghost:hover{background:var(--surface-2)}
 .btn.sm{min-height:36px;padding:6px 11px;font-size:13.5px;border-radius:10px}
 .btn.wide{flex:1}
+.btn.mv{min-width:44px}
+.btn.mv:disabled{opacity:.3;cursor:default}
+.btn.mv:disabled:hover{border-color:var(--line)}
 .btn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .btn svg{width:18px;height:18px}
 .actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -1249,7 +1252,12 @@ function viewCaiDat(){
     (ready ? `<div class="list"><div class="li"><div class="main"><div class="t">${esc(bankName(bk.bin))} · <span class="num">${esc(bk.acct)}</span></div><div class="s">${esc(bk.name || 'Chưa ghi tên chủ tài khoản')} · nội dung chuyển khoản bắt đầu bằng ${esc(bk.prefix)}</div></div></div></div>`
       : '<div class="empty">Chưa có tài khoản. Nhập ngân hàng và số tài khoản để màn hình Bán hiện mã QR có sẵn số tiền cho khách quét.</div>') + '</section>';
   h += `<section class="card sec"><div class="sec-h"><h3>Thông tin quán</h3>${ed ? '<button class="btn sm" data-a="openShop">Sửa</button>' : ''}</div><div class="list"><div class="li"><div class="main"><div class="t">${esc(c.shopName)}</div><div class="s">Giá vốn tính theo giá nhập ${c.costDays} ngày gần nhất · ly mang đi: ${esc(c.packIng && ingById(c.packIng) ? ingName(c.packIng) : 'không tính')}</div></div></div></div></section>`;
-  h += `<section class="card sec"><div class="sec-h"><h3>Món bán</h3>${ed ? '<button class="btn sm" data-a="openProduct">+ Thêm món</button>' : ''}</div><div class="list">` + c.products.map(p => {
+  const sorting = ed && !!S.sortProd && c.products.length > 1, np = c.products.length;
+  h += `<section class="card sec"><div class="sec-h"><h3>Món bán</h3>${ed ? `<div class="row" style="gap:6px">${sorting ? '<button class="btn sm pri" data-a="sortProd">Xong</button>' : (np > 1 ? '<button class="btn sm" data-a="sortProd">Sắp xếp</button>' : '') + '<button class="btn sm" data-a="openProduct">+ Thêm món</button>'}</div>` : ''}</div>` +
+    (sorting ? '<p class="hint" style="margin:0">Bấm ▲ ▼ để đổi chỗ món. Thứ tự này cũng là thứ tự các nút trên màn hình Bán.</p>' : '') + '<div class="list">' + c.products.map((p, i) => {
+    if (sorting) {
+      return `<div class="li"><div class="main"><div class="t">${i + 1}. ${esc(p.name)}${p.active ? '' : ' <span class="chip">Đang ẩn</span>'}</div><div class="s">${p.price > 0 ? vnd(p.price) : 'Miễn phí'}</div></div><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm mv" id="mv-${esc(p.id)}-up"${i === 0 ? ' disabled' : ''} data-a="moveProd" data-v="${esc(p.id)}|-1" aria-label="Đưa ${esc(p.name)} lên trên">▲</button><button class="btn sm mv" id="mv-${esc(p.id)}-dn"${i === np - 1 ? ' disabled' : ''} data-a="moveProd" data-v="${esc(p.id)}|1" aria-label="Đưa ${esc(p.name)} xuống dưới">▼</button></div></div>`;
+    }
     const cost = productCost(p, false), gp = p.price - cost;
     return `<div class="li"><div class="main"><div class="t">${esc(p.name)}${p.active ? '' : ' <span class="chip">Đang ẩn</span>'}</div><div class="s">${p.price > 0 ? vnd(p.price) : 'Miễn phí'} · giá vốn ${vnd(cost)}${p.price > 0 ? ' · lãi ' + vnd(gp) + ' (' + Math.round(gp / p.price * 100) + '%)' : ''} · ${esc(p.recipe.map(l => ingName(l.ing) + ' ' + fmtNum(l.qty, 1) + (ingById(l.ing) ? ingById(l.ing).unit : '')).join(', ') || 'chưa có công thức')}</div></div>${ed ? `<button class="btn sm" data-a="openProduct" data-v="${esc(p.id)}">Sửa</button>` : ''}</div>`;
   }).join('') + '</div></section>';
@@ -1854,6 +1862,13 @@ const A = {
   debtPay(v){ sheetDebtPay(v); }, paySup(v){ sheetPaySup(v); },
   rep(v){ S.rep.range = v; if (v === 'custom' && !S.rep.from) { S.rep.from = addDays(today(), -29); S.rep.to = today(); } render(); },
   sampleClear(){ sheetSampleClear(); },
+  sortProd(){ S.sortProd = !S.sortProd; render(); },
+  moveProd(v){
+    const k = String(v).lastIndexOf('|'), id = String(v).slice(0, k), d = +String(v).slice(k + 1) < 0 ? -1 : 1;
+    const ps = S.cfg && S.cfg.products, i = ps ? ps.findIndex(p => p.id === id) : -1, j = i + d;
+    if (i < 0 || j < 0 || j >= ps.length) return;
+    saveCfg(c => { const x = c.products.splice(i, 1)[0]; c.products.splice(j, 0, x); });
+  },
   openProduct(v){ sheetProduct(v); }, openIng(v){ sheetIng(v); }, openFixed(){ sheetFixed(); }, openShop(){ sheetShop(); },
   backup(){ exportBackup(); }, csv(){ exportCsv(); },
   mkTemplate(){ put('config/main', templateCfg()); toast('Đã tạo thực đơn mẫu. Sửa tên món, giá ở mục Cài đặt.'); },
@@ -1878,7 +1893,7 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && S.sheet)
 document.addEventListener('change', ev => {
   if (ev.target.id === 'rep-from' || ev.target.id === 'rep-to') { if (isDs(ev.target.value)) { S.rep[ev.target.id === 'rep-from' ? 'from' : 'to'] = ev.target.value; render(); } }
 });
-function setTab(v){ if (!TABS.some(t => t[0] === v)) v = 'ban'; if (S.tab !== v) { S.tab = v; S.openOrd = null; armed = null; render(); scrollTo(0, 0); } }
+function setTab(v){ if (!TABS.some(t => t[0] === v)) v = 'ban'; if (S.tab !== v) { S.tab = v; S.openOrd = null; S.sortProd = false; armed = null; render(); scrollTo(0, 0); } }
 addEventListener('hashchange', () => setTab(location.hash.slice(1)));
 let rzT = null; addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(drawCharts, 120); });
 let lastDay = today();
